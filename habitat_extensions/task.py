@@ -40,7 +40,8 @@ class VLNExtendedEpisode(VLNEpisode):
         default=None, validator=not_none_validator
     )
     trajectory_id: Optional[Union[int, str]] = attr.ib(default=None)
-
+    # 新增这行！告诉 Habitat 我们的 Episode 现在多了一个地标属性
+    landmarks: Optional[List[str]] = attr.ib(default=None)
 
 @registry.register_dataset(name="VLN-CE-v1")
 class VLNCEDatasetV1(Dataset):

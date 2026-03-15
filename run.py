@@ -52,6 +52,32 @@ def run_exp(exp_config: str, run_type: str, opts=None) -> None:
         opts: list of strings of additional config options.
     """
     config = get_config(exp_config, opts)
+
+    # ========== 新增：强制降低进程数解决 BrokenPipeError ==========
+    # 1. 核心：数据加载子进程数设为 1（0 则完全无额外子进程）
+    # ... 前面的代码 ...
+    # config.defrost()
+    # config.TASK_CONFIG.defrost()  # 👈 新增：把里面的 TASK_CONFIG 也单独解冻！
+    
+    # config.TASK_CONFIG.DATASET.NUM_WORKERS = 1
+    
+    # config.TASK_CONFIG.freeze()   # 👈 新增：修改完后重新冻结内部
+    # config.freeze()
+    # ... 后面的代码 ...
+    # if "TASK_CONFIG" in config and "DATASET" in config.TASK_CONFIG:
+    #     config.TASK_CONFIG.DATASET.NUM_WORKERS = 1
+
+    # 2. 训练/评估多进程数强制设为 1
+    if hasattr(config, "TRAINER") and hasattr(config.TRAINER, "NUM_PROCESSES"):
+        config.TRAINER.NUM_PROCESSES = 1
+    if hasattr(config, "EVAL") and hasattr(config.EVAL, "NUM_PROCESSES"):
+        config.EVAL.NUM_PROCESSES = 1
+
+    # 3. 强化：限制 torch 线程数（辅助解决管道错误）
+    torch.set_num_threads(1)
+    torch.set_num_interop_threads(1)
+    # ========== 新增结束 ==========
+
     logger.info(f"config: {config}")
     logdir = "/".join(config.LOG_FILE.split("/")[:-1])
     if logdir:

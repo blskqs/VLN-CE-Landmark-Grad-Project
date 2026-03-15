@@ -23,8 +23,12 @@ TASK:
   SENSORS: [
     INSTRUCTION_SENSOR,
     SHORTEST_PATH_SENSOR,
-    VLN_ORACLE_PROGRESS_SENSOR
+    VLN_ORACLE_PROGRESS_SENSOR,
+    LANDMARKS         # 👈 在这里加上你的传感器 UUID (大写)
   ]
+  LANDMARKS:
+    TYPE: LandmarkSensor   # 这里的名字必须和你在 sensors.py 里定义的 class 名字一模一样
+    MAX_LANDMARKS: 20      # 我们之前在代码里写的最大长度限制
   INSTRUCTION_SENSOR_UUID: instruction
   POSSIBLE_ACTIONS: [STOP, MOVE_FORWARD, TURN_LEFT, TURN_RIGHT]
   MEASUREMENTS: [
@@ -45,5 +49,5 @@ TASK:
 DATASET:
   TYPE: VLN-CE-v1
   SPLIT: train
-  DATA_PATH: data/datasets/R2R_VLNCE_v1-3_preprocessed/{split}/{split}.json.gz
+  DATA_PATH: data/datasets/R2R_VLNCE_v1-3/{split}/{split}_with_landmarks.json.gz
   SCENES_DIR: data/scene_datasets/

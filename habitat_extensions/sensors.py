@@ -72,19 +72,49 @@ class VLNOracleProgressSensor(Sensor):
         return spaces.Box(low=0.0, high=1.0, shape=(1,), dtype=np.float)
 
     def get_observation(self, *args: Any, episode, **kwargs: Any) -> float:
+        import math # 记得在文件最上方或者这里导入 math
+        
+        # 1. 先计算出原版的直线进度 (0.0 到 1.0 之间)
         distance_to_target = self._sim.geodesic_distance(
             self._sim.get_agent_state().position.tolist(),
             episode.goals[0].position,
         )
 
-        # just in case the agent ends up somewhere it shouldn't
         if not np.isfinite(distance_to_target):
-            return np.array([0.0])
+            return np.array([0.0], dtype=np.float32)
 
         distance_from_start = episode.info["geodesic_distance"]
-        return np.array(
-            [(distance_from_start - distance_to_target) / distance_from_start]
-        )
+        linear_progress = (distance_from_start - distance_to_target) / distance_from_start
+        linear_progress = max(0.0, min(1.0, float(linear_progress))) # 确保在 0~1 之间
+
+        # ================= 🎓 你的核心创新点开始 =================
+        # 2. 获取当前任务的地标数量
+        landmarks = getattr(episode, "landmarks", [])
+        valid_landmarks = [lm for lm in landmarks if lm and lm != 'none']
+        num_landmarks = len(valid_landmarks)
+        
+        # 3. 混合打分逻辑
+        if num_landmarks > 0:
+            total_milestones = num_landmarks + 1 # 地标数量 + 最终终点
+            
+            # 计算当前属于第几个阶梯 (向下取整)
+            # 例如 4 个地标，total_milestones=5。如果 linear_progress=0.45，0.45*5=2.25，处于第 2 阶梯
+            current_tier = math.floor(linear_progress * total_milestones)
+            
+            # 确保即使进度达到 1.0，tier 也不会越界
+            current_tier = min(current_tier, total_milestones)
+            
+            # 计算阶梯基础分
+            staircase_progress = current_tier / total_milestones
+            
+            # 融合打分：70% 权重给阶梯突破，30% 权重给直线微调
+            final_progress = 0.7 * staircase_progress + 0.3 * linear_progress
+        else:
+            # 如果这条数据刚好没提取出地标，退化为原版方案作为保底
+            final_progress = linear_progress
+        # ================= 🎓 你的核心创新点结束 =================
+
+        return np.array([final_progress], dtype=np.float32)
 
 
 @registry.register_sensor
@@ -194,3 +224,45 @@ class RxRInstructionSensor(Sensor):
         s = features["features"].shape
         feats[: s[0], : s[1]] = features["features"]
         return feats
+
+
+@registry.register_sensor
+class LandmarkSensor(Sensor):
+    """提取出预处理好的里程碑地标文本，并将其转换为ASCII数字矩阵绕过PyTorch限制"""
+
+    cls_uuid: str = "landmarks"
+
+    def __init__(self, *args: Any, config: Config, **kwargs: Any) -> None:
+        self.max_landmarks = getattr(config, "MAX_LANDMARKS", 20)
+        self.max_length = 30  # 我们限制每个地标单词最长不超过30个字母
+        super().__init__(config=config)
+
+    def _get_uuid(self, *args: Any, **kwargs: Any) -> str:
+        return self.cls_uuid
+
+    def _get_sensor_type(self, *args: Any, **kwargs: Any) -> SensorTypes:
+        return SensorTypes.MEASUREMENT
+
+    def _get_observation_space(self, *args: Any, **kwargs: Any) -> Space:
+        # ⚠️ 修改：告诉系统我们要传的是一个 (20, 30) 的纯整数矩阵
+        return spaces.Box(
+            low=0, 
+            high=255, 
+            shape=(self.max_landmarks, self.max_length), 
+            dtype=np.int64
+        )
+
+    def get_observation(self, *args: Any, episode: Any, **kwargs: Any) -> Any:
+        landmarks = getattr(episode, "landmarks", [])
+        if not landmarks:
+            landmarks = ["none"]
+            
+        # 建立一个全是 0 的矩阵
+        res = np.zeros((self.max_landmarks, self.max_length), dtype=np.int64)
+        
+        # 将每个字母转换为 ASCII 码存入矩阵
+        for i, word in enumerate(landmarks[:self.max_landmarks]):
+            for j, char in enumerate(word[:self.max_length]):
+                res[i, j] = ord(char) # ord() 会把 'a' 变成 97，这样 PyTorch 就认识了！
+                
+        return res

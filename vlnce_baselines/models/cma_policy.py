@@ -223,7 +223,43 @@ class CMANet(Net):
         prev_actions: Tensor,
         masks: Tensor,
     ) -> Tuple[Tensor, Tensor]:
-        instruction_embedding = self.instruction_encoder(observations)
+        
+        # ================== 🎓 你的毕设专属调试代码 (开始) ==================
+        # if "landmarks" in observations:
+        #     print("\n" + "="*50)
+        #     print("🚀 [毕设探针] CMA大脑成功接收到了 observations!")
+            
+        #     # 把 PyTorch 的数字 Tensor 转换回 Numpy，准备解密
+        #     chars_array = observations['landmarks'][0].cpu().numpy()
+            
+        #     decoded_landmarks = []
+        #     for row in chars_array:
+        #         # 把不是 0 的数字翻译回字母拼成单词
+        #         word = "".join([chr(c) for c in row if c != 0])
+        #         if word:
+        #             decoded_landmarks.append(word)
+                    
+        #     print(f"📍 解密后的当前地标数据: {decoded_landmarks}")
+        #     print("="*50 + "\n")
+        # ================== 🎓 你的毕设专属调试代码 (结束) ==================
+
+        
+        # 👇 新增：在传给 instruction_encoder 之前，临时把 landmarks 屏蔽掉
+        # 复制一个剔除了 landmarks 的字典给 encoder
+        obs_for_encoder = {k: v for k, v in observations.items() if k != "landmarks"}
+        
+        # 🛡️ 终极防御装甲：修复越界和零长度导致的 CUDA/cuDNN 崩溃
+        if "instruction" in obs_for_encoder:
+            # 1. 强制截断超出的单词索引（R2R数据集词表通常是 2504，最大索引为 2503）
+            obs_for_encoder["instruction"] = torch.clamp(obs_for_encoder["instruction"], min=0, max=2503)
+            
+            # 2. 如果遇到完全是空的指令（长度为0），给它塞一个保底词（如索引 1 通常是 <UNK>），防止 RNN 崩溃
+            zero_mask = (obs_for_encoder["instruction"] == 0).all(dim=1)
+            if zero_mask.any():
+                obs_for_encoder["instruction"][zero_mask, 0] = 1
+                
+        # 让 encoder 处理绝对干净、安全的数据
+        instruction_embedding = self.instruction_encoder(obs_for_encoder)
         depth_embedding = self.depth_encoder(observations)
         depth_embedding = torch.flatten(depth_embedding, 2)
 
